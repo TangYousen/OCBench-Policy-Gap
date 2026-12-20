@@ -1,3 +1,83 @@
+# OCBench Policy Gap
+
+Independent research companion to **Why Does Behavioral Cloning Need Large Policies?**
+
+[Technical report](https://drive.google.com/file/d/1UDOGvSExyBLmu0uJn-H1f7htQVdslFEo/view?usp=sharing) · [OCBench upstream](https://github.com/seohongpark/ocbench) · [HT-Policy paper](https://arxiv.org/abs/2610.12231)
+
+How do demonstrations affect the capacity required for behavioral cloning? This toolkit implements a report-inspired block-task expert, controlled ablations, offline diagnostics, chunked behavioral cloning and closed-loop GPU evaluation.
+
+> **Status:** independent experimental implementation based on publicly described methods, not the original lab experiment code or official reproduction. The CPU/GPU simulator and training paths require validation on a machine with the dependencies; results in the report are not claimed to have been reproduced here.
+
+## Research code
+
+[`policy_gap/m3_suite.py`](policy_gap/m3_suite.py) contains the scripted expert, ablations, episode-aware sampler, HT/MSE training, audit functions, and closed-loop MJWarp evaluation. The full original OCBench implementation and assets are preserved in this fork.
+
+## Install
+
+Python environment with compatible MuJoCo/CUDA/PyTorch versions is required. The upstream OCBench commit used as the API reference is `ab6a2c2602b9ac2196e786aea7b7fab2fe779d98`.
+
+```bash
+python -m pip install -e '.[mjwarp,train]'
+python -m pip install torch
+python policy_gap/m3_suite.py --help
+```
+
+## Ablation ladder
+
+Every stage enables the preceding stages. `--disable 7` removes grasp-event variation; `--grasp-mode` controls pause and closure independently.
+
+| Stage | Intervention |
+|---|---|
+| B0 (Clean-inspired) | Fixed waypoint expert |
+| B1 | Hermite interpolation |
+| B2 | Expanded contact keyframe structure |
+| B3 | Global path variation |
+| B4 | Local XY curves |
+| B5 | Grasp yaw variation |
+| B6 | Tilt and contact perturbations |
+| B7 | Randomized pause and closure timing |
+| B8 | Random retreat pose |
+| B9 | Longer fixed durations |
+| B10 | Random phase durations |
+| B11 | Random object order |
+| B12 | Random clearing pose |
+| B13 | Mistakes and recovery |
+
+## Run a small end-to-end experiment
+
+```bash
+python policy_gap/m3_suite.py generate --stage 7 --episodes 100 --seed 41 --output data/b7-train.npz
+python policy_gap/m3_suite.py generate --stage 7 --episodes 20 --seed 42 --output data/b7-val.npz
+
+# Compare with early closure disabled
+python policy_gap/m3_suite.py generate --stage 7 --grasp-mode no-early --episodes 100 --output data/b7-fix.npz
+
+python policy_gap/m3_suite.py train --train data/b7-train.npz --val data/b7-val.npz \
+  --width 1024 --depth 8 --horizon 25 --steps 1000 --batch 128 --output runs/b7-1024.pt
+
+python policy_gap/m3_suite.py evaluate --checkpoint runs/b7-1024.pt --episodes 64 --output runs/b7-1024.json
+```
+
+Use `--no-success-only` to retain healthy failed demonstrations for auditing selection effects. The generator records per-episode success; the default learner assumes the input data was already filtered (use an explicit reward threshold for mixed data). The evaluation reports actual closed-loop task successes rather than offline accuracy. Compare identical seeds, dataset budgets, and evaluation budgets before interpreting width gaps.
+
+### HT objective
+
+The policy outputs the mean of the action chunk and a scalar input-dependent log variance. For residual vector r, dimension d, degrees of freedom nu and variance v, the loss is
+
+```
+L = (d/2) log(v) + ((nu+d)/2) log(1 + ||r||² / (nu*v))
+```
+
+The implementation also supports `--objective mse` as a matched regression control. The mean is used for deterministic rollout. The default degrees of freedom and controller parameters are illustrative, not verified experimental settings.
+
+## Attribution
+
+OCBench by Seohong Park and Sergey Levine (MIT; preserve upstream license). HT loss follows Zhou et al., *Residual Modeling Closes the Regression and Generative Policy Gap in Robot Learning* (2026). The extensions here are independent implementations. No private lab datasets, checkpoints or experiment scripts are included.
+
+---
+
+# Upstream OCBench documentation
+
 <div align="center">
 
 <div id="user-content-toc">
